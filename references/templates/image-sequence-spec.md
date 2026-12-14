@@ -27,6 +27,8 @@ Write to `<folder>` (create it). Do not touch any other file, do not change code
    - Same rotation, lighting and colours in every frame, so neighbours cross-fade as one motion.
    - Orientation: <where the action enters, e.g. the pour enters at the bottom of the image>.
    - The sequence: <frame by frame, what changes; never shrink or jump>.
+     Name the animation phase each frame belongs to (e.g. "02 — the white spot, when the spout
+     is lowered"); the scene places each frame at that phase's progress, not evenly.
    - Make each frame by **editing the previous frame** (image-to-image), not from scratch. Make
      the last frame by editing with `<reference image>` as the reference.
 2. **`sheet.jpg`**: all frames tiled in order.
