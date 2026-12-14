@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Lint an implementation prompt for vagueness, placeholders, missing sections and broken URLs.
+"""Lint an implementation prompt for vagueness, placeholders, missing sections, broken URLs
+and failing pairs in its "Text on surfaces" contrast table (see contrast.py).
 
 Usage:
     python3 lint_prompt.py prompt.md [--check-urls]
 
-Exit code 1 when there are errors (placeholders, broken URLs), 0 otherwise.
+Exit code 1 when there are errors (placeholders, broken URLs, contrast pairs below WCAG), 0 otherwise.
 Warnings (vague words, named easings, missing sections) are printed but do not fail.
 Standard library only.
 """
@@ -13,6 +14,8 @@ import re
 import sys
 import urllib.error
 import urllib.request
+
+from contrast import check_table
 
 # Words that never carry a measurement: flagged everywhere outside the intro paragraph.
 ALWAYS_VAGUE = [
@@ -100,6 +103,12 @@ def main():
     for name, pat in REQUIRED.items():
         if not re.search(pat, headings):
             warnings.append(f"missing section: {name}")
+
+    rows, problems = check_table(text)
+    if rows is None:
+        warnings.append("missing 'Text on surfaces' table (every text colour x every surface it sits on)")
+    else:
+        errors += [f"contrast: {p}" for p in problems]
 
     if args.check_urls:
         urls = sorted({u.rstrip(".,;:") for u in URL.findall(text)})

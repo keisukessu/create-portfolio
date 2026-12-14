@@ -19,11 +19,29 @@
     "exposure": 1.15,
     "wall": { "z": -0.45, "color": "#EFE2D3" },       // optional
     "models": [ { "url": "machine.glb", "pos": [0, 0, 0] } ],
-    "views":  { "main": { "pos": [-0.5, 0.5, 1.2], "look": [0, 0.2, 0], "offset": -0.18, "fov": 32 } }
+    "views":  { "main": { "pos": [-0.5, 0.5, 1.2], "look": [0, 0.2, 0], "offset": -0.18, "fov": 32,
+                          "text": "desktop" } },                // optional: text layout(s) to check on this camera
+    "textLayouts": {                                          // optional: named layouts, shared by many views
+      "desktop": { "viewport": [1440, 900], "offset": -0.18, "fov": 32,   // offset/fov override the view's
+        "areas": [
+          { "name": "heading", "rect": [120, 332, 520, 70], "color": "#3B2418", "size": 48, "weight": 700, "sample": "Grind the beans" },
+          { "name": "label", "rect": [140, 536, 120, 18], "color": "#C8743A", "large": false, "bg": "#EADBC8" }
+        ] } }
   }
+
+  Text check (only when the view has "text"): "text" is a layout name, a layout object, or a list of them;
+  pick one with ?vp=390x844 (default: the first). The render is made at exactly the layout's viewport
+  (scaled to fit the window), the areas are drawn on top, and behind each area the render is measured the
+  same way as scripts/check_text_backdrop.mjs: share of pixels below 4.5:1 against the text colour
+  (3:1 if large: size >= 24, or >= 18.66 and weight >= 700, or "large": true) and share of edge pixels.
+  FAIL > 2% bad, BUSY > 6% edges, else OK. "rect" is [x, y, w, h] in CSS px ("rects" for several);
+  "bg" (#rrggbb or #rrggbbaa) is a panel behind the text, composited over the render.
+  Results: window.__textcheck (JSON), a "TEXTCHECK {...}" console line, the status box and the coloured
+  outlines. Re-measured after every orbit drag. &overlay=0 hides outlines and sample text.
 -->
 <style>html,body{margin:0;height:100%;overflow:hidden}canvas{display:block}
-#status{position:fixed;left:16px;bottom:16px;z-index:9;font:13px/1.5 system-ui;color:#3B2418;background:#fffd;padding:8px 12px;border-radius:10px}</style>
+#status{position:fixed;left:16px;bottom:16px;z-index:9;font:13px/1.5 system-ui;color:#3B2418;background:#fffd;padding:8px 12px;border-radius:10px;white-space:pre}
+#stage{position:absolute;left:0;top:0;transform-origin:0 0}#stage canvas{position:absolute;left:0;top:0}#overlay{pointer-events:none}</style>
 </head>
 <body>
 <div id="status">loading…</div>
@@ -51,12 +69,24 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const cfg = await (await fetch('viewer.json')).json();
-const viewName = new URLSearchParams(location.search).get('view') || Object.keys(cfg.views)[0];
+const params = new URLSearchParams(location.search);
+const viewName = params.get('view') || Object.keys(cfg.views)[0];
 const view = cfg.views[viewName];
+if (!view) throw new Error(`no view "${viewName}" in viewer.json`);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+// Text layout for this view (optional). With one, render at exactly its viewport and scale to fit the window.
+const layouts = [].concat(view.text ?? []).flatMap(l => typeof l === 'string' ? [].concat(cfg.textLayouts?.[l] ?? []) : [l]);
+if (view.text && !layouts.length) throw new Error(`text layout "${view.text}" not found in textLayouts`);
+const layout = params.get('vp') ? layouts.find(l => l.viewport.join('x') === params.get('vp')) : layouts[0];
+if (params.get('vp') && !layout) throw new Error(`view "${viewName}" has no text layout for ${params.get('vp')}`);
+const vw = () => layout ? layout.viewport[0] : innerWidth;
+const vh = () => layout ? layout.viewport[1] : innerHeight;
+const fov = layout?.fov ?? view.fov ?? 32;
+const offset = layout?.offset ?? view.offset ?? 0;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: !!layout });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
-renderer.setSize(innerWidth, innerHeight);
+renderer.setSize(vw(), vh());
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = cfg.exposure ?? 1.15;
@@ -64,10 +94,19 @@ renderer.transmissionResolutionScale = 0.5;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false;
-document.body.appendChild(renderer.domElement);
+const stage = document.createElement('div');
+stage.id = 'stage';
+stage.appendChild(renderer.domElement);
+document.body.appendChild(stage);
+const fitStage = () => {
+  stage.style.width = vw() + 'px'; stage.style.height = vh() + 'px';
+  stage.style.transform = layout ? `scale(${Math.min(innerWidth / vw(), innerHeight / vh())})` : '';
+};
+fitStage();
 
 const scene = new THREE.Scene();
 const BG = new THREE.Color(cfg.background ?? '#ffffff');
+document.body.style.background = cfg.background ?? '#ffffff';
 scene.background = BG;
 scene.fog = new THREE.Fog(BG, 3.2, 7);
 const pmrem = new THREE.PMREMGenerator(renderer);
@@ -107,35 +146,119 @@ await Promise.all(cfg.models.map(m => loader.loadAsync(m.url).then(g => {
   scene.add(g.scene);
 })));
 
-const camera = new THREE.PerspectiveCamera(view.fov ?? 32, innerWidth / innerHeight, 0.05, 20);
+const camera = new THREE.PerspectiveCamera(fov, vw() / vh(), 0.05, 20);
 camera.position.set(...view.pos);
-const applyOffset = () => view.offset
-  ? camera.setViewOffset(innerWidth, innerHeight, view.offset * innerWidth, 0, innerWidth, innerHeight)
+const applyOffset = () => offset
+  ? camera.setViewOffset(vw(), vh(), offset * vw(), 0, vw(), vh())
   : camera.clearViewOffset();
 applyOffset();
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const ao = new GTAOPass(scene, camera, innerWidth, innerHeight);
+const ao = new GTAOPass(scene, camera, vw(), vh());
 ao.updateGtaoMaterial({ radius: 0.06, distanceExponent: 1.5, thickness: 1, scale: 1.2 });
 composer.addPass(ao);
 composer.addPass(new OutputPass());
 
+// ---- text check: same measures and thresholds as scripts/check_text_backdrop.mjs (at 1 px per CSS px)
+const FAIL_SHARE = 0.02, BUSY_SHARE = 0.06, EDGE = 0.06;
+const lin = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+const lum = (r, g, b) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+const rgba = h => { h = h.replace('#', ''); if (h.length <= 4) h = [...h].map(c => c + c).join('');
+  return [0, 2, 4, 6].map(i => i < h.length ? parseInt(h.slice(i, i + 2), 16) : 255); };
+const isLarge = a => a.large ?? ((a.size ?? 0) >= 24 || ((a.size ?? 0) >= 18.66 && (a.weight ?? 400) >= 700));
+const COL = { FAIL: '#e5243b', BUSY: '#f2a900', OK: '#1f9d55' };
+let overlay, sample;
+if (layout) {
+  overlay = document.createElement('canvas'); overlay.id = 'overlay';
+  overlay.width = vw() * 2; overlay.height = vh() * 2;
+  overlay.style.width = vw() + 'px'; overlay.style.height = vh() + 'px';
+  stage.appendChild(overlay);
+  sample = new OffscreenCanvas(vw(), vh());
+}
+function textCheck() {
+  const W = vw(), H = vh(), g = sample.getContext('2d', { willReadFrequently: true });
+  g.drawImage(renderer.domElement, 0, 0, W, H);
+  const px = g.getImageData(0, 0, W, H).data;
+  const areas = [];
+  for (const a of layout.areas) {
+    const [tr, tg, tb] = rgba(a.color), Lt = lum(tr, tg, tb), need = isLarge(a) ? 3 : 4.5;
+    const [br, bgc, bb, ba] = a.bg ? rgba(a.bg) : [0, 0, 0, 0], al = ba / 255;
+    const Lb = i => lum(px[i * 4] * (1 - al) + br * al, px[i * 4 + 1] * (1 - al) + bgc * al, px[i * 4 + 2] * (1 - al) + bb * al);
+    let n = 0, bad = 0, edge = 0, minC = 99, sumL = 0;
+    for (const [x, y, w, h] of a.rects ?? [a.rect]) {
+      const x0 = Math.max(0, Math.floor(x)), y0 = Math.max(0, Math.floor(y)), x1 = Math.min(W, Math.floor(x + w)), y1 = Math.min(H, Math.floor(y + h));
+      for (let yy = y0 + 1; yy < y1 - 1; yy++) for (let xx = x0 + 1; xx < x1 - 1; xx++) {
+        const i = yy * W + xx, L = Lb(i);
+        const cr = (Math.max(L, Lt) + 0.05) / (Math.min(L, Lt) + 0.05);
+        n++; sumL += L; if (cr < need) bad++; if (cr < minC) minC = cr;
+        if (Math.abs(Lb(i + 1) - Lb(i - 1)) + Math.abs(Lb(i + W) - Lb(i - W)) > EDGE) edge++;
+      }
+    }
+    if (!n) { areas.push({ name: a.name, verdict: 'OFFSCREEN' }); continue; }
+    const badShare = bad / n, edgeShare = edge / n, mL = sumL / n;
+    areas.push({ name: a.name, color: a.color, bg: a.bg, large: isLarge(a), need,
+      badShare: +badShare.toFixed(3), edgeShare: +edgeShare.toFixed(3), minContrast: +minC.toFixed(2),
+      avgContrast: +((Math.max(mL, Lt) + 0.05) / (Math.min(mL, Lt) + 0.05)).toFixed(2),
+      verdict: badShare > FAIL_SHARE ? 'FAIL' : edgeShare > BUSY_SHARE ? 'BUSY' : 'OK' });
+  }
+  const worst = ['FAIL', 'BUSY', 'OK'].find(v => areas.some(a => a.verdict === v)) ?? 'OK';
+  const pos = camera.position.toArray().map(v => +v.toFixed(3)), look = controls.target.toArray().map(v => +v.toFixed(3));
+  window.__textcheck = { view: viewName, viewport: layout.viewport, offset, fov, pos, look, worst, areas };
+  console.log('TEXTCHECK ' + JSON.stringify(window.__textcheck));
+  drawOverlay(areas, worst);
+  const n = v => areas.filter(a => a.verdict === v).length;
+  st(`${ready}\ntext @${layout.viewport.join('x')}: ${worst} · FAIL ${n('FAIL')} · BUSY ${n('BUSY')} · OK ${n('OK')}`);
+  return window.__textcheck;
+}
+function drawOverlay(res, worst) {
+  const h = overlay.getContext('2d'); h.setTransform(2, 0, 0, 2, 0, 0); h.clearRect(0, 0, vw(), vh());
+  const show = params.get('overlay') !== '0';
+  layout.areas.forEach((a, k) => {
+    const r = res[k], c = COL[r.verdict] ?? '#888', rects = a.rects ?? [a.rect];
+    if (!show) return;
+    if (a.bg) { h.fillStyle = a.bg; for (const [x, y, w, hh] of rects) h.fillRect(x, y, w, hh); }
+    if (a.sample) {   // the planned text itself, so the screenshot shows how it will read
+      const [x, y, w, hh] = rects[0];
+      h.save(); h.beginPath(); h.rect(x, y, w, hh); h.clip();
+      h.fillStyle = a.color; h.font = `${a.weight ?? 400} ${a.size ?? Math.round(hh * 0.7)}px system-ui, sans-serif`;
+      h.textBaseline = 'middle'; h.fillText(a.sample, x + 2, y + hh / 2); h.restore();
+    }
+    h.strokeStyle = c; h.lineWidth = 2; h.setLineDash(a.sample ? [6, 4] : []);
+    for (const [x, y, w, hh] of rects) h.strokeRect(x, y, w, hh);
+    h.setLineDash([]);
+    const t = r.verdict === 'OFFSCREEN' ? `${a.name}  OFFSCREEN`
+      : `${a.name}  ${r.verdict}  min ${r.minContrast}:1 (need ${r.need})  bad ${Math.round(r.badShare * 100)}%  edges ${Math.round(r.edgeShare * 100)}%`;
+    h.font = '11px sans-serif'; const [x0, y0] = rects[0];
+    h.fillStyle = c; h.fillRect(x0, y0 - 14, h.measureText(t).width + 6, 14);
+    h.fillStyle = '#fff'; h.fillText(t, x0 + 3, y0 - 3);
+  });
+  if (show) {
+    const tag = `${viewName} @${layout.viewport.join('x')}  ${worst}`;
+    h.font = 'bold 16px sans-serif'; h.fillStyle = COL[worst];
+    h.fillRect(vw() - h.measureText(tag).width - 16, 0, h.measureText(tag).width + 16, 26);
+    h.fillStyle = '#fff'; h.fillText(tag, vw() - h.measureText(tag).width - 8, 18);
+  }
+}
+
 let pending = false;
-const requestRender = () => { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; composer.render(); }); } };
+const draw = () => { composer.render(); if (layout) textCheck(); };
+const requestRender = () => { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; draw(); }); } };
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(...view.look);
 controls.update();
 controls.addEventListener('change', requestRender);
 addEventListener('resize', () => {
+  if (layout) { fitStage(); return; }   // fixed viewport: only rescale
   camera.aspect = innerWidth / innerHeight; applyOffset(); camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); requestRender();
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); fitStage(); requestRender();
 });
 renderer.shadowMap.needsUpdate = true;
-composer.render();
 let tris = 0;
 scene.traverse(o => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
-st(`ready · ${Math.round(tris).toLocaleString()} tris · view "${viewName}" · drag to orbit`);
+const ready = `ready · ${Math.round(tris).toLocaleString()} tris · view "${viewName}" · drag to orbit`;
+draw();
+if (!layout) st(ready);
 window.__ready = true;
 </script>
 </body>

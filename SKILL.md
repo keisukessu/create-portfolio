@@ -80,6 +80,7 @@ description: ポートフォリオサイト（個人・デザイナー・エン�
 ## Step 2: 数値への翻訳と校正
 
 1. 意図を `references/prompt-template.md` の項目に沿って数値に落とし（デザインフレーム、グリッド、文字サイズ、色、モーショントークン、z-index）、日本語の表で「仕様案」として見せる。事実の下書き（例: 各メニューの作り方）もここで見せる。
+   色を決めたら、文字色ごとに、置く面すべてとのコントラストを `scripts/contrast.py '<文字色>' '<面1>' '<面2>'` で測り、足りない組は案の段階で直す。試運転では、小さなラベルの色が 2.6:1 のまま実装まで進んだ。
 2. Deep（希望があれば Standard でも）では、ヒーローや主要な場面の試作を単一HTMLで作り、スクリーンショットで確認してから見てもらう。テンポ・文字サイズ・質感は、試作を見せて「ちょうどいい / もっと〜」で聞く。
 3. 見せるときは全体が分かるようにする。寄りの1枚や1方向だけだと「一部しか見えてないけど合ってる？」と聞き返される。3D は4方向のコンタクトシート、メニューは全品を並べた一覧にする（`scripts/blender/common.py` の `contact_sheet`）。
 4. ローカルサーバーで見せる場合は、そのURLと起動したことを伝え、引き渡しで止めるか確認する。
@@ -97,9 +98,9 @@ description: ポートフォリオサイト（個人・デザイナー・エン�
 
 1. `references/gold-standard-blendy.md` と `references/prompt-template.md` を読む。3D/WebGL があるときは、テンプレートの「3D / WebGL の必須項目」も読む。
 2. 3D モデルがあるときは、`scripts/blender/inventory.py` で全 GLB のノード名・寸法・容量を書き出し、その値をそのまま Assets の表に書く。名前や寸法を記憶で書かない。
-3. カメラ位置などの数値は、`assets/viewer_template.html` に設定（viewer.json）を与えて実際に撮り、見え方を確認してから書く。
+3. カメラ位置などの数値は、`assets/viewer_template.html` に設定（viewer.json）を与えて実際に撮り、見え方を確認してから書く。3D の上に文字が乗るなら、viewer.json に画面サイズごとの文字の領域も書き、`scripts/shoot_viewer.mjs` で全カメラを文字を重ねて撮り、FAIL を0にしてから書く（`references/assets-and-3d.md` §7.1）。試運転では文字なしでカメラを決めたため、ほとんどの工程で本文が暗い機械に重なって読めなかった。
 4. 英語で書く。実装に使うAIツールに合わせて形式を調整する。
-5. 品質ゲートを自分で確認し、`scripts/lint_prompt.py prompt.md --check-urls` を実行する。エラーは0件にする。警告は直すか、残す理由を説明できる状態にする。
+5. 品質ゲートを自分で確認し、`scripts/lint_prompt.py prompt.md --check-urls` を実行する。lint は「Text on surfaces」の表のコントラストも計算し直す。エラーは0件にする。警告は直すか、残す理由を説明できる状態にする。
 6. `~/portfolio-brief/<slug>/` に3ファイルを保存する。
 
    | ファイル | 中身 |
@@ -108,6 +109,8 @@ description: ポートフォリオサイト（個人・デザイナー・エン�
    | `brief.md` | 日本語の決定事項。各決定に【ユーザー】【推奨・承認済み】【推奨・未確認】を付ける |
    | `assets.md` | 素材の一覧。出どころ、ライセンス、担当、状態 |
 
+   あわせて `scripts/check_text_backdrop.mjs` を作業フォルダの `tools/` にコピーする。受け入れチェックリストで、実装AIにこれを全場面で走らせ、FAIL を0にさせる（実装AIはこのスキルを持っていないため、同梱しないと実行できない）。
+
 ## Step 5: 引き渡し
 
 チャットでは日本語で、次を短く伝える。
@@ -115,7 +118,7 @@ description: ポートフォリオサイト（個人・デザイナー・エン�
 - 3ファイルと素材フォルダのフルパス
 - 決まった方向性（3〜5行）
 - **プロンプトが前提にしているもの。** 例:「`models/` フォルダと一緒に渡さないと、AI は 3D を再現できない」。
-- **確認済みのことと、未確認のこと。** 例:「ビューワーで見た目は確認済み。アニメーションは実装して初めて分かる」。
+- **確認済みのことと、未確認のこと。** 例:「ビューワーで見た目と、各カメラの文字の読みやすさは確認済み。カメラ移動の途中やアニメーションは、実装後に `tools/check_text_backdrop.mjs` で確かめる」。
 - 「推奨・未確認」の一覧
 - ユーザーの作業が残っている素材
 - 次の一手（このまま実装する / 他のAIツールに渡して比較する）
@@ -131,7 +134,10 @@ description: ポートフォリオサイト（個人・デザイナー・エン�
 | `references/assets-and-3d.md` | フェーズ7・10とStep 3。素材の集め方、ライセンス、Blender のパイプラインと落とし穴 |
 | `references/prompt-template.md` | Step 2 と Step 4。骨組み、書き方、3D/WebGL の必須項目、品質ゲート |
 | `references/gold-standard-blendy.md` | Step 4。具体性の基準になる実例 |
-| `scripts/lint_prompt.py` | Step 4。曖昧語、プレースホルダー、壊れたURL、抜けた節を検出 |
+| `scripts/lint_prompt.py` | Step 4。曖昧語、プレースホルダー、壊れたURL、抜けた節、コントラスト表の欠落と基準未満の組を検出 |
+| `scripts/contrast.py` | Step 2 と Step 4。文字色 × 面のコントラスト比。`--table prompt.md` で表を検算 |
+| `scripts/shoot_viewer.mjs` | Step 4。ビューワーの全カメラを撮り、文字の領域の判定（FAIL / BUSY / OK）を集める |
+| `scripts/check_text_backdrop.mjs` | Step 4〜5。実装後のサイトを場面ごとに撮り、文字の下の背景を判定する。`tools/` に同梱して実装AIに走らせる |
 | `scripts/blender/common.py` | Step 3。Blender でモデル・テクスチャ・プレビュー・コンタクトシートを作る共通処理 |
 | `scripts/blender/inventory.py` | Step 4。GLB のノード名・寸法・容量の一覧 |
-| `assets/viewer_template.html` | Step 2〜4。GLB を Web と同じ光で確認する汎用ビューワー（viewer.json で設定） |
+| `assets/viewer_template.html` | Step 2〜4。GLB を Web と同じ光で確認する汎用ビューワー（viewer.json で設定。文字の領域を書くと、重ねて判定する） |

@@ -21,6 +21,7 @@
 - **素材は実在のパスかURL**: 外部URLは 200 を確認済みのものだけ。ローカルファイルはパスとサイズを書く。切り抜きや配置の計算方法も書く。
 - **曖昧語を使わない**: modern、clean、sleek、smooth、subtle、nice、premium、elegant、beautiful などは、数値で言い換えるか、数値を添える。雰囲気を伝える一文は冒頭の概要だけに許す。
 - **禁止事項を書く**: 実装AIが勝手に足しがちなもの（グラデーション、影、角丸、絵文字、追加のセクション、汎用的なストック写真、ダークモードの切り替えなど）で、今回不要なものは「Do not …」と明記する。
+- **文字は、下に来るものと組で書く**: 文字色ごとに、置かれる面（背景、カード、3D の場面）をすべて挙げ、コントラスト比を書く。3D の上に文字を重ねるなら、カメラごとに文字の領域を決め、ビューワーで重ねて確かめた値を書く。試運転では、カメラを文字なしで決めたため、ほとんどの工程で本文が暗い機械の上に乗り、色トークンも小さなラベルで 2.6:1 しかなかった。プロンプトに書いていないので、実装AIは気づかない。
 - **確認できる形で締める**: 受け入れチェックリストは、指定の画面サイズで測れば合否が分かる文にする。
 - **推測で埋めた値は残さない**: 決まっていない値があれば書く前にユーザーへ確認する。どうしても残るなら、Claude の推奨値を書いた上で brief.md に「Claude の推奨（未確認）」と記録する。
 
@@ -55,6 +56,15 @@ Loading method (self-hosted WOFF2 / Google Fonts link), font-display, fallback s
 - Z-index map for every layer.
 - Motion tokens: | Token | Duration | Easing (cubic-bezier) | Used for |
 
+### Text on surfaces
+Every text colour × every flat surface it is placed on (checked by scripts/contrast.py):
+| Text | Text colour | Surface | Surface colour | Size / weight | Required | Ratio |
+|---|---|---|---|---|---|---|
+| Step number | --ink #3B2418 | page --bg | #F6EDE3 | 16px 600 | 4.5 | 12.50 |
+| Trivia label | --ink #3B2418 | card --surface | #EADBC8 | 14px 700 | 4.5 | 10.65 |
+| Step text over 3D | --ink #3B2418 | 3D scene | see §9 Cameras and text areas | 18px 500 | 4.5 | — |
+Required is 4.5, or 3 for large text (≥ 24px, or ≥ 18.66px at 700+).
+
 ## 5. Layout and scaling system
 Design frame, unit definitions (with formulas), grid (columns, gutters, margins),
 breakpoints, how the frame is fitted to the viewport.
@@ -80,6 +90,12 @@ start/end positions), page transitions (measured curves if any), cursor.
 ## 9. 3D scene   (only if used)
 Model files, camera, lights, materials, renderer settings, post-processing,
 interaction mapping, loading behaviour, fallback.
+### 9.x Cameras and text areas
+| Scene | Camera pos | Look at | FOV | View offset | Text areas at 1440×900 (x, y, w, h px) | Viewer check |
+|---|---|---|---|---|---|---|
+| GRIND | (-0.70, 0.46, 0.80) | (-0.36, 0.22, 0.02) | 32° | −0.18 × width | column 120, 290, 520, 300 | OK, min 8.9:1 |
+Same table for every other viewport (e.g. 390×844). "Use these cameras and text areas exactly;
+no prop may enter x < 660 in any scene."
 
 ## 10. Interactions and controls
 Every input: click, keyboard, swipe/drag, scroll — and what each does.
@@ -105,6 +121,10 @@ Bullet list of things the implementer must not add or change.
 ## 16. Acceptance checklist
 Measurable statements at named viewports (e.g. "At 1440 × 900 the hero name is 168 px
 tall with its baseline at y 612").
+Always include: "Run `node tools/check_text_backdrop.mjs --url <dev url> --scenes
+tools/scenes.json --size 1440x900 --size 390x844` with one entry per scene (every step,
+every drink step, overlays); it must report no FAIL. Fix every FAIL in the layout or
+camera, not by lowering the threshold; list any remaining BUSY with the reason."
 ```
 
 ## 3. 実装ツールに合わせた調整
@@ -130,7 +150,8 @@ tall with its baseline at y 612").
   - AO は半分の解像度で、カメラ移動中は止める。
   - 重いときに自動で画質を下げる条件（例: 平均 20ms 超が 2 秒続いたら）。
   - 初回の転送量の上限、遅延読み込みするもの。
-- **受け入れチェックリストに入れる。** 「待機中は描画0フレーム（Performance パネルで確認）」と「指定のカメラで撮ったときに主役がどこに来るか」。
+- **カメラと文字の領域を組で書く。** 骨組みの §9.x の表。値は、viewer.json の `textLayouts` に同じ領域を書いて撮り、FAIL が0になったもの（`assets-and-3d.md` §7.1）。領域は実際の最長の文言で取る（試運転では見出しが列幅 520px を超え、3D 側へはみ出した）。
+- **受け入れチェックリストに入れる。** 「待機中は描画0フレーム（Performance パネルで確認）」と「指定のカメラで撮ったときに主役がどこに来るか」と「`check_text_backdrop.mjs` で FAIL が0」。
 
 ## 5. 品質ゲート
 
@@ -148,5 +169,8 @@ tall with its baseline at y 612").
 - [ ] 受け入れチェックリストが、指定の画面サイズで測れる文になっている
 - [ ] 曖昧語が数値なしで残っていない（`scripts/lint_prompt.py` で確認）
 - [ ] brief.md の決定事項と矛盾がない（上書きされた決定は新しい方に従っている）
+- [ ] 「Text on surfaces」の表があり、`scripts/contrast.py --table prompt.md` が通る（lint でも確認される）
+- [ ] 3D の上に文字があるなら、カメラごとの文字の領域が書いてあり、ビューワーでの判定が FAIL 0 になっている
+- [ ] 受け入れチェックリストに `check_text_backdrop.mjs` の実行と FAIL 0 が入っていて、スクリプトを `tools/` に同梱した
 - [ ] 3D があるなら §4 の項目がすべて入っていて、ノード名と寸法は inventory の出力と一致している
 - [ ] 日本語の文言に誤字がない（題材の重要語を grep で確認した）
