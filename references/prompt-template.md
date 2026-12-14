@@ -91,9 +91,10 @@ start/end positions), page transitions (measured curves if any), cursor.
 Model files, camera, lights, materials, renderer settings, post-processing,
 interaction mapping, loading behaviour, fallback.
 ### 9.x Cameras and text areas
-| Scene | Camera pos | Look at | FOV | View offset | Text areas at 1440×900 (x, y, w, h px) | Viewer check |
-|---|---|---|---|---|---|---|
-| GRIND | (-0.70, 0.46, 0.80) | (-0.36, 0.22, 0.02) | 32° | −0.18 × width | column 120, 290, 520, 300 | OK, min 8.9:1 |
+| Scene | Camera pos | Look at | FOV | View offset | Must show (what changes in this step) | Text areas at 1440×900 (x, y, w, h px) | Viewer check |
+|---|---|---|---|---|---|---|---|
+| GRIND | (-0.70, 0.46, 0.80) | (-0.36, 0.22, 0.02) | 32° | −0.18 × width | the grounds piling up in the basket | column 120, 290, 520, 300 | OK, min 8.9:1 |
+| EXTRACT | (-0.10, 0.42, 0.50) | (0, 0.10, 0.15) | 32° | −0.18 × width | the crema forming inside the cup (look down ≥ 35°: from a low side view an opaque cup hides it) | column 120, 290, 520, 300 | OK |
 Same table for every other viewport (e.g. 390×844). "Use these cameras and text areas exactly;
 no prop may enter x < 660 in any scene."
 
@@ -125,6 +126,9 @@ Always include: "Run `node tools/check_text_backdrop.mjs --url <dev url> --scene
 tools/scenes.json --size 1440x900 --size 390x844` with one entry per scene (every step,
 every drink step, overlays); it must report no FAIL. Fix every FAIL in the layout or
 camera, not by lowering the threshold; list any remaining BUSY with the reason."
+Also include: "For every step, capture a frame in the middle and at the end of its animation
+and check that the camera's *Must show* is visible and not hidden by the vessel, a handle or
+the text column."
 ```
 
 ## 3. 実装ツールに合わせた調整
