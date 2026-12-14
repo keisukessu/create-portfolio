@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLB check</title>
+<!--
+  Generic three.js check page for the GLBs a brief depends on.
+  Copy next to the models with a viewer.json beside it, serve the folder (python3 -m http.server),
+  open viewer.html?view=<name>. Shows load progress and errors bottom-left, renders on demand
+  (static scene → no idle GPU load), drag to orbit. Use the same lighting numbers you put in the prompt,
+  so what the user approves here is what the prompt asks for.
+
+  viewer.json:
+  {
+    "background": "#F6EDE3",
+    "hdri": "hdri/studio_small_09_1k.hdr",          // optional; RoomEnvironment if absent
+    "envIntensity": 0.75, "envRotationY": 1.1,
+    "exposure": 1.15,
+    "wall": { "z": -0.45, "color": "#EFE2D3" },       // optional
+    "models": [ { "url": "machine.glb", "pos": [0, 0, 0] } ],
+    "views":  { "main": { "pos": [-0.5, 0.5, 1.2], "look": [0, 0.2, 0], "offset": -0.18, "fov": 32 } }
+  }
+-->
+<style>html,body{margin:0;height:100%;overflow:hidden}canvas{display:block}
+#status{position:fixed;left:16px;bottom:16px;z-index:9;font:13px/1.5 system-ui;color:#3B2418;background:#fffd;padding:8px 12px;border-radius:10px}</style>
+</head>
+<body>
+<div id="status">loading…</div>
+<script>
+const st = m => { document.getElementById('status').textContent = m; };
+addEventListener('error', e => st('ERROR: ' + (e.message || e)));
+addEventListener('unhandledrejection', e => st('ERROR: ' + ((e.reason && e.reason.message) || e.reason)));
+</script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const cfg = await (await fetch('viewer.json')).json();
+const viewName = new URLSearchParams(location.search).get('view') || Object.keys(cfg.views)[0];
+const view = cfg.views[viewName];
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = cfg.exposure ?? 1.15;
+renderer.transmissionResolutionScale = 0.5;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const BG = new THREE.Color(cfg.background ?? '#ffffff');
+scene.background = BG;
+scene.fog = new THREE.Fog(BG, 3.2, 7);
+const pmrem = new THREE.PMREMGenerator(renderer);
+if (cfg.hdri) {
+  scene.environment = pmrem.fromEquirectangular(await new RGBELoader().loadAsync(cfg.hdri)).texture;
+  scene.environmentRotation = new THREE.Euler(0, cfg.envRotationY ?? 0, 0);
+} else {
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
+}
+scene.environmentIntensity = cfg.envIntensity ?? 0.75;
+scene.add(new THREE.HemisphereLight('#FFF4E8', '#CBB39A', 0.9));
+const key = new THREE.DirectionalLight('#FFF1E2', 2.6);
+key.position.set(-1.4, 2.4, 1.6);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -0.9, right: 0.9, top: 0.9, bottom: -0.9, near: 0.5, far: 6 });
+key.shadow.bias = -0.0002; key.shadow.normalBias = 0.002; key.shadow.radius = 4;
+scene.add(key);
+const fill = new THREE.DirectionalLight('#FFF7F0', 0.6);
+fill.position.set(1.6, 1.0, 1.2);
+scene.add(fill);
+if (cfg.wall) {
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(8, 4), new THREE.MeshStandardMaterial({ color: cfg.wall.color, roughness: 1 }));
+  wall.position.set(0, 1.2, cfg.wall.z); wall.receiveShadow = true; scene.add(wall);
+}
+
+THREE.DefaultLoadingManager.onProgress = (url, a, b) => st(`loading ${a}/${b}  ${url.split('/').pop()}`);
+const draco = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/libs/draco/gltf/');
+const loader = new GLTFLoader().setDRACOLoader(draco);
+await Promise.all(cfg.models.map(m => loader.loadAsync(m.url).then(g => {
+  g.scene.position.set(...(m.pos ?? [0, 0, 0]));
+  g.scene.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = o.receiveShadow = true;
+    if (o.material.transmission > 0) { o.material.thickness = 0.002; o.castShadow = false; }
+  });
+  scene.add(g.scene);
+})));
+
+const camera = new THREE.PerspectiveCamera(view.fov ?? 32, innerWidth / innerHeight, 0.05, 20);
+camera.position.set(...view.pos);
+const applyOffset = () => view.offset
+  ? camera.setViewOffset(innerWidth, innerHeight, view.offset * innerWidth, 0, innerWidth, innerHeight)
+  : camera.clearViewOffset();
+applyOffset();
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const ao = new GTAOPass(scene, camera, innerWidth, innerHeight);
+ao.updateGtaoMaterial({ radius: 0.06, distanceExponent: 1.5, thickness: 1, scale: 1.2 });
+composer.addPass(ao);
+composer.addPass(new OutputPass());
+
+let pending = false;
+const requestRender = () => { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; composer.render(); }); } };
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(...view.look);
+controls.update();
+controls.addEventListener('change', requestRender);
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; applyOffset(); camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); requestRender();
+});
+renderer.shadowMap.needsUpdate = true;
+composer.render();
+let tris = 0;
+scene.traverse(o => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
+st(`ready · ${Math.round(tris).toLocaleString()} tris · view "${viewName}" · drag to orbit`);
+window.__ready = true;
+</script>
+</body>
+</html>
