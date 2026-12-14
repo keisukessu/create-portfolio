@@ -6,10 +6,12 @@
 //
 // Usage:
 //   node capture_frames.mjs --url http://localhost:5173/ --out <dir> --trigger '<js>' \
-//        --times 0,300,600,900,1200 [--size 1440x900] [--setup '<js>'] [--first-wait 9000]
+//        --times 0,300,600,900,1200 [--size 1440x900] [--setup '<js>' --setup-wait 4000] [--first-wait 9000]
 //        [--gsap 'window.__gsap'] [--invalidate 'window.__rig.invalidate()'] [--probe '<js>'] [--realtime]
 //
 // The page must expose gsap (dev builds only), e.g. `if (import.meta.env.DEV) window.__gsap = gsap`.
+// --setup-wait: ms after --setup; make it longer than the setup's own animation, or the trigger
+//               lands while the page is still busy and the frames are out of sync.
 // --invalidate: for an on-demand renderer (R3F frameloop="demand"), the call that requests a frame.
 // --probe:      JS evaluated at each time and printed (positions, visibility...) — use it when a
 //               frame looks wrong, before changing the animation.
@@ -63,7 +65,7 @@ await send('Runtime.enable')
 await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: W < 821 && H > W })
 await send('Page.navigate', { url })
 await sleep(firstWait)
-if (setup) { await ev(setup); await sleep(4000) }
+if (setup) { await ev(setup); await sleep(+opt('setup-wait', 4000)) }
 
 const name = (ms) => `t${String(ms).padStart(5, '0')}.jpg`
 if (realtime) {
