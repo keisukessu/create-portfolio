@@ -140,5 +140,6 @@ description: ポートフォリオサイト（個人・デザイナー・エン�
 | `scripts/check_text_backdrop.mjs` | Step 4〜5。実装後のサイトを場面ごとに撮り、文字の下の背景を判定する。`tools/` に同梱して実装AIに走らせる |
 | `scripts/capture_frames.mjs` | Step 2〜5。カメラ移動やアニメーションを、指定した時刻のコマで撮る（GSAP を止めて時刻を合わせる）。`scripts/blender/framesheet.py` で一覧にする |
 | `scripts/blender/common.py` | Step 3。Blender でモデル・テクスチャ・プレビュー・コンタクトシートを作る共通処理 |
+| `scripts/blender/unwarp_top.py` | Step 3。斜めから撮った写真の上面（ラテなど）を、真上から見た円のテクスチャに補正する |
 | `scripts/blender/inventory.py` | Step 4。GLB のノード名・寸法・容量の一覧 |
 | `assets/viewer_template.html` | Step 2〜4。GLB を Web と同じ光で確認する汎用ビューワー（viewer.json で設定。文字の領域を書くと、重ねて判定する） |
