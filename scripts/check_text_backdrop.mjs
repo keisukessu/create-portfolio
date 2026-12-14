@@ -9,7 +9,9 @@
 //
 // Usage:
 //   node check_text_backdrop.mjs --url http://localhost:5173/ --scenes scenes.json --out ./textcheck \
-//        [--size 1440x900 --size 390x844] [--first-wait 9000] [--ignore '.footer, .rail']
+//        [--size 1440x900 --size 390x844] [--first-wait 9000] [--ignore '.footer, .rail'] [--plain] [--save-clean]
+//   --plain       images without the per-block outlines (only the verdict tag), for showing people
+//   --save-clean  also save the text-free shot of the text region
 //
 // scenes.json: [{ "name": "grind", "js": "window.__machine.goTo('GRIND')", "wait": 4500 }, ...]
 //   js   runs in the page before the scene is measured (optional; a scene with no js measures as is)
@@ -133,7 +135,7 @@ const ANALYZE = (blocks, plainB64, cleanB64, clip, label, failShare, busyShare) 
   // annotated image
   const a = new OffscreenCanvas(plain.width, plain.height), h = a.getContext('2d'); h.drawImage(plain, 0, 0);
   const col = { FAIL: '#e5243b', BUSY: '#f2a900', OK: '#1f9d55' };
-  for (const r of res) {
+  for (const r of ${args.includes('--plain') ? '[]' : 'res'}) {
     h.strokeStyle = col[r.verdict]; h.lineWidth = 2 * dpr;
     for (const [x0, y0, x1, y1] of r.rects) h.strokeRect(x0 * dpr, y0 * dpr, (x1 - x0) * dpr, (y1 - y0) * dpr);
     if (r.verdict !== 'OK') { const [x0, y0] = r.rects[0]; h.font = (11 * dpr) + 'px sans-serif';
@@ -197,7 +199,7 @@ for (const sz of sizes) {
 const sheet = await ev(`(async () => {
   const items = ${JSON.stringify(thumbs.map((t) => t.b64))};
   const imgs = await Promise.all(items.map((b) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.src = 'data:image/jpeg;base64,' + b })));
-  const cols = Math.min(4, imgs.length), tw = 480, rows = Math.ceil(imgs.length / cols);
+  const cols = Math.min(${+opt('cols', 4)}, imgs.length), tw = ${+opt('thumb', 480)}, rows = Math.ceil(imgs.length / cols);
   const th = Math.round(tw * imgs[0].height / imgs[0].width);
   const c = new OffscreenCanvas(cols * tw, rows * th), g = c.getContext('2d'); g.fillStyle = '#222'; g.fillRect(0, 0, c.width, c.height);
   imgs.forEach((im, k) => { const h = Math.round(tw * im.height / im.width); g.drawImage(im, (k % cols) * tw, Math.floor(k / cols) * th, tw, Math.min(h, th)) });
