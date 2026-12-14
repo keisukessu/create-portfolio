@@ -176,3 +176,4 @@ camera, not by lowering the threshold; list any remaining BUSY with the reason."
 - [ ] 受け入れチェックリストに `check_text_backdrop.mjs` の実行と FAIL 0 が入っていて、スクリプトを `tools/` に同梱した
 - [ ] 3D があるなら §4 の項目がすべて入っていて、ノード名と寸法は inventory の出力と一致している
 - [ ] 日本語の文言に誤字がない（題材の重要語を grep で確認した）
+- [ ] 見た目を変えた物（器、道具、色）を指す文言が、変更後と一致している（例: 器をカップにしたら「グラスを置けば」を直す）
