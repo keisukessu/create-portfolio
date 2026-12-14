@@ -78,9 +78,16 @@ const COLLECT = (ignoreSel) => `(() => {
   for (let n; (n = tw.nextNode());) {
     if (!n.textContent.trim()) continue;
     const el = n.parentElement; if (!el || (ign && el.closest(ign)) || !visible(el)) continue;
+    // clip to the viewport and to every scrolling/clipping ancestor (text scrolled out of a card is not visible)
+    let cx0 = 0, cy0 = 0, cx1 = W, cy1 = H;
+    for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) {
+      const s = getComputedStyle(e);
+      if (/(hidden|scroll|auto|clip)/.test(s.overflowX + s.overflowY)) {
+        const c = e.getBoundingClientRect(); cx0 = Math.max(cx0, c.left); cy0 = Math.max(cy0, c.top); cx1 = Math.min(cx1, c.right); cy1 = Math.min(cy1, c.bottom) }
+    }
     const r = document.createRange(); r.selectNodeContents(n);
     for (const b of r.getClientRects()) {
-      const x0 = Math.max(0, b.left), y0 = Math.max(0, b.top), x1 = Math.min(W, b.right), y1 = Math.min(H, b.bottom);
+      const x0 = Math.max(cx0, b.left), y0 = Math.max(cy0, b.top), x1 = Math.min(cx1, b.right), y1 = Math.min(cy1, b.bottom);
       if (x1 - x0 < 2 || y1 - y0 < 2) continue;
       if (!byEl.has(el)) byEl.set(el, { rects: [], text: '' });
       byEl.get(el).rects.push([x0, y0, x1, y1]);
