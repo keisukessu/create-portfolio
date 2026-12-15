@@ -70,7 +70,12 @@ if (setup) { await ev(setup); await sleep(+opt('setup-wait', 4000)) }
 const name = (ms) => `t${String(ms).padStart(5, '0')}.jpg`
 if (realtime) {
   const t0 = Date.now(); await ev(trigger)
-  for (const ms of times) { const w = ms - (Date.now() - t0); if (w > 0) await sleep(w); await shot(name(ms)) }
+  for (const ms of times) {
+    const w = ms - (Date.now() - t0); if (w > 0) await sleep(w)
+    // --probe works here too (it was ignored in real time): e.g. to log when sounds start and stop
+    if (probe) console.log(ms, JSON.stringify(await ev(probe)))
+    await shot(name(ms))
+  }
 } else {
   if (!(await ev(`!!(${G})`))) { console.error(`gsap not found at ${G}; expose it in dev builds`); process.exit(2) }
   await ev(`window.__cf_t0 = ${G}.globalTimeline.time(); ${G}.globalTimeline.pause(); ${trigger}`)
